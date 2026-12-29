@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Doom on chess</title>
+<style>
+:root{--bg:#f6f7f9;--ink:#15181d;--dim:#626a76;--line:#d5dae1;--light:#e9edf2;--dark:#9fb0c3;--yes:#12874a;--no:#c8281e;--a:#1f5fd0;--b:#b45a00}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,system-ui,sans-serif;overflow:hidden}
+body{display:grid;place-items:center}
+main{width:1080px;height:860px;position:relative;overflow:hidden}
+section{position:absolute;inset:0;padding:36px 40px;display:none}
+section.on{display:block}
+h1{font-size:46px;line-height:1.1;letter-spacing:-.02em;font-weight:750}
+.num{font-variant-numeric:tabular-nums}
+.yes{color:var(--yes)}.no{color:var(--no)}
+
+/* 1: the gate */
+#board{position:absolute;left:40px;top:116px;width:680px;height:680px;border-radius:6px;overflow:hidden}
+#board svg{display:block;width:100%;height:100%}
+.side{position:absolute;left:760px;top:116px;width:280px;height:680px;display:flex;flex-direction:column}
+.in{display:flex;align-items:center;gap:18px;font-size:30px;font-weight:650;margin-bottom:18px}
+.in b{font-size:72px;line-height:1;width:56px}
+.key{width:60px;height:60px;border-radius:12px;color:#fff;display:grid;place-items:center;font-size:34px;font-weight:750}
+#moves{font-size:28px;line-height:1.5;margin-top:10px;color:var(--dim);min-height:168px}
+#moves span{display:inline-block;width:92px}#moves span.now{color:var(--ink);font-weight:700}#moves i{font-style:normal;display:inline-block;width:40px}
+#ask{font-size:30px;font-weight:650;margin-top:auto;line-height:1.2}
+#out{font-size:270px;line-height:.86;font-weight:800;height:236px;letter-spacing:-.04em}
+
+/* 2: adding */
+#sum{display:flex;align-items:center;gap:22px;font-size:84px;font-weight:750;height:110px}
+#sum input{font:inherit;width:190px;height:106px;text-align:center;border:3px solid var(--line);border-radius:14px;background:#fff;color:inherit;font-variant-numeric:tabular-nums}
+#sum input:focus{outline:none;border-color:var(--a)}
+#bits{display:flex;gap:4px;margin:20px 0 16px;height:36px}
+#bits span{flex:1;border-radius:5px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;font-size:22px;font-weight:700}
+#wall{width:1000px;height:500px;display:block}
+.foot{position:absolute;left:40px;right:40px;bottom:30px;display:flex;align-items:baseline;justify-content:space-between}
+#games{font-size:88px;line-height:.9;font-weight:800;letter-spacing:-.02em}
+.foot small{font-size:30px;font-weight:600;margin-left:14px;letter-spacing:0}
+.pill{font-size:24px;font-weight:650;color:var(--dim);border:2px solid var(--line);border-radius:99px;padding:6px 18px;background:#fff;white-space:nowrap}
+
+/* 3: Doom */
+#v3{text-align:center}
+#count{font-size:124px;font-weight:800;letter-spacing:-.035em;line-height:1;transition:transform .7s cubic-bezier(.2,.8,.2,1);transform:translateY(250px)}
+#cap{display:flex;justify-content:center;align-items:center;gap:18px;font-size:34px;font-weight:650;margin-top:14px;transition:transform .7s cubic-bezier(.2,.8,.2,1);transform:translateY(250px)}
+#v3.play #count,#v3.play #cap{transform:translateY(-14px)}
+#v3.play #count{font-size:112px}
+video{width:800px;height:600px;background:#000;border-radius:6px;opacity:0;transition:opacity .5s .4s;position:absolute;left:140px;bottom:36px}
+#v3.play video{opacity:1}
+@media (prefers-reduced-motion:reduce){#count,#cap,video{transition:none}}
+</style>
+<main>
+ <section id="v1">
+  <h1>Can the bishop get to a6?</h1>
+  <div id="board"></div>
+  <div class="side">
+   <div class="in"><span class="key" style="background:var(--a)">A</span><b class="num" id="va" style="color:var(--a)">0</b>knight</div>
+   <div class="in"><span class="key" style="background:var(--b)">B</span><b class="num" id="vb" style="color:var(--b)">0</b>pawn</div>
+   <div id="moves"></div>
+   <div id="ask"></div>
+   <div id="out" class="num"></div>
+  </div>
+ </section>
+ <section id="v2">
+  <div id="sum"><input id="x" inputmode="numeric" maxlength="3" value="5" aria-label="First number"><span>+</span><input id="y" inputmode="numeric" maxlength="3" value="3" aria-label="Second number"><span>=</span><span id="ans" class="num"></span></div>
+  <div id="bits"></div>
+  <canvas id="wall"></canvas>
+  <div class="foot"><div><span id="games" class="num">0</span><small>chess games</small></div><span class="pill">slowed down</span></div>
+ </section>
+ <section id="v3">
+  <div id="count" class="num">0</div>
+  <div id="cap"><span id="what">chess games</span><span class="pill" id="sped">counter sped up</span></div>
+  <video id="clip" muted loop playsinline preload="auto"></video>
+ </section>
+</main>
+<script>
+// This page only shows results. Every move, legality check and sum comes from
+// the Rust program through /api/gate and /api/add.
+const $=s=>document.getElementById(s), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw Error(u+' '+r.status);return r.json()};
+const comma=n=>n.toLocaleString('en-US');
+let view=0, run=0;                     // run: bumping it cancels any animation
+const G={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+const xy=s=>[s.charCodeAt(0)-97,8-s[1]];
+function pieces(fen){const o={};fen.split('/').forEach((r,y)=>{let x=0;for(const c of r){if(c>'0'&&c<'9')x+=+c;else o['abcdefgh'[x++]+(8-y)]=c}});return o}
+
+/* ---- 1: the gate ---- */
+let A=0,B=0;
+const NS='http://www.w3.org/2000/svg';
+const el=(p,t,a,txt)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;p.append(e);return e};
+function drawBoard(fen){
+ $('board').innerHTML='';const s=el($('board'),'svg',{viewBox:'0 0 800 800'});
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++)el(s,'rect',{x:x*100,y:y*100,width:100,height:100,fill:css((x+y)%2?'--dark':'--light')});
+ for(let i=0;i<8;i++){el(s,'text',{x:i*100+91,y:793,'text-anchor':'end','font-size':20,'font-weight':600,fill:'#54657a'},'abcdefgh'[i]);el(s,'text',{x:7,y:i*100+24,'font-size':20,'font-weight':600,fill:'#54657a'},8-i)}
+ const marks=el(s,'g',{}),men={},layer=el(s,'g',{});
+ for(const[sq,c]of Object.entries(pieces(fen))){const[x,y]=xy(sq),w=c<'a';
+  const g=el(layer,'g',{});g.style.transform=`translate(${x*100}px,${y*100}px)`;
+  el(g,'text',{x:50,y:82,'text-anchor':'middle','font-size':88,'font-family':'Apple Symbols, Arial Unicode MS, sans-serif',fill:w?'#fff':'#1d222a',stroke:w?'#1d222a':'none','stroke-width':w?5:0,'paint-order':'stroke','stroke-linejoin':'round'},G[c.toLowerCase()]+'\uFE0E');men[sq]=g}
+ return{s,marks,men,layer}}
+function badge(g,t,col){el(g,'circle',{cx:80,cy:22,r:21,fill:col,stroke:'#fff','stroke-width':3});el(g,'text',{x:80,y:32,'text-anchor':'middle','font-size':29,'font-weight':800,fill:'#fff'},t)}
+async function gate(){
+ const me=++run;$('va').textContent=A;$('vb').textContent=B;$('out').textContent='';$('ask').textContent='';$('moves').innerHTML='';
+ const d=await get(`/api/gate?a=${A}&b=${B}`);if(me!==run)return;
+ const bd=drawBoard(d.steps[0].before);
+ badge(bd.men.g1,d.a,css('--a'));badge(bd.men.d2,d.b,css('--b'));
+ await sleep(450);
+ for(let i=0;i<d.steps.length-1;i++){if(me!==run)return;const st=d.steps[i];
+  if(i%2==0){const n=document.createElement('i');n.textContent=i/2+1+'.';$('moves').append(n)}
+  document.querySelectorAll('#moves .now').forEach(e=>e.className='');
+  const m=document.createElement('span');m.className='now';m.textContent=st.san;$('moves').append(m);
+  if(i%2)$('moves').append(document.createElement('br'));
+  const g=bd.men[st.from];bd.layer.append(g);g.style.transition='transform .3s ease-in-out';const[x,y]=xy(st.to);g.style.transform=`translate(${x*100}px,${y*100}px)`;
+  bd.men[st.to]=g;delete bd.men[st.from];await sleep(430)}
+ if(me!==run)return;
+ document.querySelectorAll('#moves .now').forEach(e=>e.className='');
+ // The question. The path and what blocks it come from shakmaty.
+ const q=d.steps.at(-1),ok=d.out===1,far=xy(q.from)[0];
+ const order=[...d.path].sort((a,b)=>Math.abs(xy(a)[0]-far)-Math.abs(xy(b)[0]-far));
+ const stop=order.findIndex(s=>d.blockers.includes(s)),lit=ok?[...order,q.to]:order.slice(0,stop+1);
+ $('ask').textContent='Is '+q.san+' legal?';
+ for(const s of lit){if(me!==run)return;const[x,y]=xy(s);el(bd.marks,'rect',{x:x*100,y:y*100,width:100,height:100,fill:css(ok?'--yes':'--no'),opacity:.78});await sleep(110)}
+ const b=bd.men[q.from];bd.layer.append(b);b.style.transition='transform .5s ease-in-out';
+ if(ok){const[x,y]=xy(q.to);b.style.transform=`translate(${x*100}px,${y*100}px)`;await sleep(520)}else await sleep(200);
+ if(me!==run)return;
+ $('ask').textContent=ok?q.san+' is legal':q.san+' is blocked';$('out').textContent=d.out;$('out').className='num '+(ok?'yes':'no')}
+
+/* ---- 2: adding ---- */
+const COLS=24,W=1000/COLS,cv=$('wall'),R=()=>devicePixelRatio||1;
+const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+function mini(c,i,fen,out,now){
+ const x0=(i%COLS)*W+1.5,y0=(i/COLS|0)*W+1.5,q=(W-3)/8;
+ const col=out==null?['#edf0f4','#d9dfe7']:out?['#9fe0ba','#2fa866']:['#f4b3ad','#d9584e'];
+ c.fillStyle='#f6f7f9';c.fillRect(x0-1.5,y0-1.5,W,W);
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++){c.fillStyle=col[(x+y)%2];c.fillRect(x0+x*q,y0+y*q,q+.3,q+.3)}
+ for(const[s,p]of Object.entries(pieces(fen))){const[x,y]=xy(s);c.globalAlpha=out==null?.28:1;c.fillStyle=p<'a'?'#fff':'#1d222a';c.beginPath();c.arc(x0+(x+.5)*q,y0+(y+.5)*q,q*(/[pP]/.test(p)?.3:.42),0,7);c.fill()}
+ c.globalAlpha=1;if(now){c.strokeStyle='#15181d';c.lineWidth=2;c.strokeRect(x0,y0,W-3,W-3)}}
+function clearWall(){cv.width=1000*R();cv.height=500*R();const c=cv.getContext('2d');c.scale(R(),R());for(let i=0;i<288;i++)mini(c,i,START,null);
+ $('bits').innerHTML='<span></span>'.repeat(32);$('games').textContent='0';$('ans').textContent='';return c}
+async function add(){
+ const me=++run,c=clearWall(),v=s=>Math.min(999,parseInt($(s).value,10)||0);$('x').value=v('x');$('y').value=v('y');
+ const d=await get(`/api/add?x=${v('x')}&y=${v('y')}`);if(me!==run)return;
+ await sleep(500);
+ // First bit slowly, then speeding up. The order is the order they were played.
+ const at=i=>i<18?i*260:4680+7000*Math.pow((i-18)/(d.log.length-18),.62);
+ const t0=performance.now();let n=0;const cells=$('bits').children;
+ while(n<d.log.length){await new Promise(requestAnimationFrame);if(me!==run)return;
+  const t=performance.now()-t0,from=n;
+  while(n<d.log.length&&at(n)<=t){if(n)mini(c,n-1,d.log[n-1][3],d.log[n-1][2]);mini(c,n,d.log[n][3],d.log[n][2],true);
+   if(n%9===7){const k=cells[31-(n-7)/9];k.textContent=d.log[n][2];if(d.log[n][2]){k.style.background=css('--yes');k.style.color='#fff'}}   // 8th gate of 9 gives this bit of the answer
+   n++}
+  if(n!==from)$('games').textContent=n}
+ mini(c,n-1,d.log[n-1][3],d.log[n-1][2]);$('games').textContent=comma(d.games);$('ans').textContent=d.sum}
+
+/* ---- 3: Doom ---- */
+async function doom(){
+ const me=++run,v=$('clip');$('v3').classList.remove('play');v.pause();$('count').textContent='0';$('what').textContent='chess games';
+ let d;try{d=await get('/api/clip')}catch{$('count').textContent='';$('what').textContent='No finished render yet. Run chessdoom render first.';$('sped').hidden=true;return}
+ if(me!==run)return;$('sped').hidden=false;if(!v.src)v.src='/clip.mp4';v.currentTime=0;
+ await sleep(700);
+ // Replays counts that were really read during the render, just faster.
+ const T=d.timeline,end=T.at(-1)[0],LEN=10000,t0=performance.now();let i=0;
+ for(;;){await new Promise(requestAnimationFrame);if(me!==run)return;const u=(performance.now()-t0)/LEN;if(u>=1)break;
+  while(i+1<T.length&&T[i+1][0]<=u*end)i++;$('count').textContent=comma(T[i][1])}
+ $('count').textContent=comma(d.total);
+ const s=Math.round(d.seconds);
+ await sleep(1100);if(me!==run)return;
+ $('what').textContent=`chess games for ${d.frames} frames, in ${s>=60?(s/60|0)+' min ':''}${s%60} s`;
+ $('v3').classList.add('play');await sleep(700);if(me===run)v.play()}
+
+const start=[,gate,add,doom];
+function show(n){view=n;history.replaceState(0,'','#'+n);for(const i of[1,2,3])$('v'+i).classList.toggle('on',i===n);if(n!==3)$('clip').pause();start[n]()}
+addEventListener('keydown',e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey)return;
+ if(e.target.tagName==='INPUT'){if(e.key==='Enter'){e.target.blur();add()}if(e.key==='Escape')e.target.blur();return}
+ if('123'.includes(e.key))show(+e.key);
+ else if(e.key===' '){e.preventDefault();start[view]()}
+ else if(view===1&&e.key.toLowerCase()==='a'){A^=1;gate()}
+ else if(view===1&&e.key.toLowerCase()==='b'){B^=1;gate()}
+ else if(view===2&&e.key==='Enter')add()});
+for(const s of['x','y']){$(s).addEventListener('focus',e=>e.target.select());$(s).addEventListener('input',e=>e.target.value=e.target.value.replace(/\D/g,''))}
+show(+location.hash[1]||1);
+</script>
+</html>

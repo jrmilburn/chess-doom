@@ -96,17 +96,21 @@ impl Fast {
     ///
     /// Never inlined, and the start and end positions go through `black_box`,
     /// so the compiler cannot share, skip or work out any game in advance.
+    ///
+    /// `see` is shown the position before each move, the move, and whether it is
+    /// legal. The page uses it to watch a game. Renders pass one that does nothing.
     #[inline(never)]
-    fn play_on(&mut self, p: &mut Chess, a: bool, b: bool) -> bool {
+    pub fn play_on(&mut self, p: &mut Chess, a: bool, b: bool, mut see: impl FnMut(&Chess, Move, bool)) -> bool {
         self.n += 1;
         black_box(&mut *p);
-        self.step(p, 0);
-        self.step(p, 1);
-        self.step(p, if a { 3 } else { 2 });
-        self.step(p, 4);
-        self.step(p, if b { 6 } else { 5 });
-        self.step(p, 7);
+        self.step(p, 0, &mut see);
+        self.step(p, 1, &mut see);
+        self.step(p, if a { 3 } else { 2 }, &mut see);
+        self.step(p, 4, &mut see);
+        self.step(p, if b { 6 } else { 5 }, &mut see);
+        self.step(p, 7, &mut see);
         let legal = p.is_legal(self.m[8]);
+        see(p, self.m[8], legal);
         if legal {
             p.play_unchecked(self.m[8]);
             self.ones += 1;
@@ -116,16 +120,17 @@ impl Fast {
     }
 
     #[inline(always)]
-    fn step(&self, p: &mut Chess, i: usize) {
+    fn step(&self, p: &mut Chess, i: usize, see: &mut impl FnMut(&Chess, Move, bool)) {
         let m = self.m[i];
         assert!(p.is_legal(m), "illegal setup move");
+        see(p, m, true);
         p.play_unchecked(m);
     }
 
     /// Also returns the final position so tests can compare it.
     pub fn play(&mut self, a: bool, b: bool) -> (Chess, bool) {
         let mut p = Chess::default();
-        let legal = self.play_on(&mut p, a, b);
+        let legal = self.play_on(&mut p, a, b, |_, _, _| {});
         (p, legal)
     }
 }
@@ -133,7 +138,7 @@ impl Fast {
 impl Nor for Fast {
     #[inline]
     fn nor(&mut self, a: bool, b: bool) -> bool {
-        self.play_on(&mut Chess::default(), a, b)
+        self.play_on(&mut Chess::default(), a, b, |_, _, _| {})
     }
     fn games(&self) -> u64 {
         self.n
