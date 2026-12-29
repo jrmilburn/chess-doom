@@ -1,6 +1,7 @@
 mod circuits;
 mod gate;
 mod machine;
+mod render;
 
 use circuits::{chess, native};
 use gate::{Fast, Nor, Reference};
@@ -10,6 +11,8 @@ use std::{env, fs, sync::atomic::AtomicU64, time::Instant};
 const USAGE: &str = "usage:
   chessdoom test                                       check every operation
   chessdoom bench                                      time the original and fast gates
+  chessdoom render ELF START COUNT [WORKERS]            draw a clip with chess
+  chessdoom preview ELF START COUNT FOLDER             save normal frames to look at
   chessdoom ELF START COUNT native|chess|reference OUT.ppm";
 
 fn main() {
@@ -18,6 +21,11 @@ fn main() {
     match a[..] {
         ["test"] => test(),
         ["bench"] => bench(),
+        ["render", elf, start, count] => {
+            render::render(elf, num(start), num(count), render::default_workers())
+        }
+        ["render", elf, start, count, w] => render::render(elf, num(start), num(count), num(w) as usize),
+        ["preview", elf, start, count, out] => render::preview(elf, num(start), num(count), out),
         [elf, start, count, mode, out] => single(elf, num(start), num(count), mode, out),
         _ => die(USAGE),
     }

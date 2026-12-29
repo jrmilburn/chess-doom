@@ -44,6 +44,8 @@ pub struct Machine<'w> {
     pub ic: u64,
     /// Frames drawn so far.
     pub frame: u64,
+    /// Give up once this many instructions have run.
+    pub limit: u64,
     screen: usize,
     colors: usize,
 }
@@ -62,7 +64,7 @@ impl<'w> Machine<'w> {
                 m[d..d + fs].copy_from_slice(&elf[o..o + fs])
             }
         }
-        Machine { wad, m, x: [0; 32], pc: w(24), pos: 0, ms: 0, ic: 0, frame: 0, screen: 0, colors: 0 }
+        Machine { wad, m, x: [0; 32], pc: w(24), pos: 0, ms: 0, ic: 0, frame: 0, limit: u64::MAX, screen: 0, colors: 0 }
     }
 
     /// True if memory, registers and everything else are identical.
@@ -82,13 +84,17 @@ impl<'w> Machine<'w> {
         o
     }
 
-    /// Runs until Doom has drawn one more frame. False if Doom exited instead.
+    /// Runs until Doom has drawn one more frame. False if Doom exited or
+    /// ran past `limit` instead.
     pub fn run_frame(&mut self, alu: &mut impl Alu) -> bool {
         loop {
             let pc = self.pc;
             let i = pc.wrapping_sub(B) as usize;
             let ins = u32::from_le_bytes(self.m[i..i + 4].try_into().unwrap());
             self.ic += 1;
+            if self.ic > self.limit {
+                return false;
+            }
             let rd = (ins >> 7 & 31) as usize;
             let r1 = self.x[(ins >> 15 & 31) as usize];
             let r2 = self.x[(ins >> 20 & 31) as usize];
