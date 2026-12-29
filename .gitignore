@@ -1,0 +1,7 @@
+doom1.wad
+*.wad
+chess-doom.zip
+/target
+/renders
+*.ppm
+.DS_Store
