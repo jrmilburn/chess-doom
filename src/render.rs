@@ -86,6 +86,12 @@ pub fn render(elf_path: &str, start: u64, count: u64, workers: usize) {
     // The page uses the same port, so the two can never run together.
     let _busy = std::net::TcpListener::bind(("127.0.0.1", PORT))
         .unwrap_or_else(|_| die("the page or another render is running: stop it first"));
+    // If chess sends the machine somewhere impossible, stop everything at once.
+    let show = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |p| {
+        show(p);
+        die("STOPPED: a worker crashed. Finished frames are safe.")
+    }));
     let (elf, wad) = load(elf_path);
     let id = hash(&elf);
     let dir = folder(elf_path, start, count);
@@ -164,6 +170,9 @@ pub fn render(elf_path: &str, start: u64, count: u64, workers: usize) {
                     }
                 };
                 let (g0, o0, t) = (chess.gate.games(), chess.gate.ones(), Instant::now());
+                // A wrong answer could send Doom round in circles, so never
+                // run longer than the normal frame did.
+                m.limit = normal.ic;
                 let drew = m.run_frame(&mut chess);
                 let secs = t.elapsed().as_secs_f64();
                 let (games, ones) = (chess.gate.games() - g0, chess.gate.ones() - o0);
@@ -200,12 +209,12 @@ pub fn render(elf_path: &str, start: u64, count: u64, workers: usize) {
                     let left = if n == count {
                         "0s".into()
                     } else if n == 0 || run == 0 {
-                        "known after the first frame".into()
+                        "unknown until one frame is done".into()
                     } else {
                         let all = g as f64 / n as f64 * count as f64;
-                        clock((all - total as f64).max(0.0) / (run as f64 / t))
+                        format!("about {}", clock((all - total as f64).max(0.0) / (run as f64 / t)))
                     };
-                    let line = format!("{n}/{count} frames | {} games | {} so far | time left about {left}", commas(total), clock(t));
+                    let line = format!("{n}/{count} frames | {} games | {} so far | time left: {left}", commas(total), clock(t));
                     if tty { print!("\r{line}\x1b[K") } else { println!("{line}") }
                     std::io::stdout().flush().ok();
                 }
